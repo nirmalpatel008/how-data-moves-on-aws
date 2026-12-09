@@ -146,6 +146,8 @@ aws glue create-database --region ap-south-1 --database-input '{"Name":"canteen_
 | `--TARGET_PATH` | `s3://<your-bucket>/processed/orders_clean/` |
 | `--TARGET_TABLE` | `orders_clean` |
 
+Type each key exactly as shown, two dashes and capitals included. If the run fails with `the following arguments are required: --SOURCE_TABLE`, one key has a typo or a space in it.
+
 5. Click **Save**, then **Run**. Open the **Runs** tab. It takes 1 to 2 minutes and ends with **Succeeded**. (Click the run, then **Output logs**, to see its CloudWatch logs.)
 6. Check S3: `processed/orders_clean/` now has folders like `order_date=2026-11-16/` with `.parquet` files inside.
 7. Check the Data Catalog: there's a new table `orders_clean`. The job created it for you.
@@ -172,7 +174,7 @@ Run the **PART B** queries from [`athena/queries.sql`](athena/queries.sql). With
 - Rush hour: **1 PM**, then 11 AM and 4 PM
 - 2,837 clean orders and Rs 1,25,405 in total over 5 days
 
-Then run **PART C** and compare the **Data scanned** number for CSV vs Parquet.
+Then run **PART C** and compare the **Data scanned** number for CSV vs Parquet (it's in the status line above the results, or under **Query stats**). Look at the answers too: the raw CSV says Rs 1,27,385 and the clean Parquet says Rs 1,25,405. The Rs 1,980 gap is the 51 duplicate orders counted twice in the raw data. Same question, two answers, and only the clean one is true.
 
 ## Lab 7: Clean up the console labs
 
