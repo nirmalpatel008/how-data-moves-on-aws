@@ -2,9 +2,7 @@
 
 A beginner-friendly data pipeline with **Amazon S3**, **AWS Glue** and **Amazon Athena**.
 
-Built for the talk *How Data Moves on AWS* by [Nirmal Chhodvadiya](https://www.linkedin.com/in/nirmalpatel008) at SCD, PPSU (26 Nov 2026).
-
-Full walkthrough article: AWS Builder Center (link added after publishing).
+Built by [Nirmal Chhodvadiya](https://www.linkedin.com/in/nirmalpatel008) for the talk *How Data Moves on AWS* (SCD PPSU, 26 Nov 2026) and the hands-on workshop *Building End-to-End Data Engineering Pipelines with AWS Glue, PySpark and Amazon S3* (AWS Student Community Day 2026, Parul University, 11 Dec 2026).
 
 ![Simple flow: S3 to Glue to Athena](images/architecture-simple.png)
 
@@ -40,98 +38,100 @@ data/generate_orders.py       makes fake canteen orders (already generated for y
 data/raw/orders/*.csv         5 days of messy orders (2,950 rows)
 glue/clean_orders_job.py      the Glue ETL job (PySpark)
 athena/queries.sql            all the SQL we run in the demo
-scripts/setup.sh              creates the bucket, IAM role and Glue database
-scripts/cleanup.sh            deletes everything when you're done
+scripts/setup.sh              optional shortcut: creates the bucket, IAM role and Glue database
+scripts/cleanup.sh            deletes everything the console labs created
 images/                       architecture diagrams
 ```
 
 ## Before you start
 
-- An AWS account. New accounts get Free Tier credits that easily cover this demo.
+- An AWS account. New accounts get Free Tier credits that easily cover this project. Brand-new accounts can be blocked from Glue for a few days, so run the **readiness test** below first.
 - Use the **Mumbai (ap-south-1)** region (top right of the console). Any region works, just stay in one.
-- Expected cost: a few cents. The crawler is billed for at least 10 minutes per run and the Glue job for at least 1 minute, at about $0.44 per DPU-hour. Athena charges by data scanned, and our data is tiny. Run the cleanup script at the end.
-- If you're on the AWS Free plan and a service says it isn't available, the console will tell you. You can switch to the Paid plan and your credits still apply.
+- Expected cost: a few cents. The crawler is billed for at least 10 minutes per run and the Glue job for at least 1 minute, at about $0.44 per DPU-hour. Athena charges by data scanned, and our data is tiny. Clean up at the end.
+- Nothing to install. Everything runs in the browser: the AWS console, AWS CloudShell and GitHub.
 
-## Quick path: one stack, one script (what the live demo uses)
-
-Everything (S3 bucket with the sample data, IAM roles, Glue database, crawler, ETL job, Athena workgroup and saved queries) comes from **one CloudFormation stack**. Deleting the stack removes all of it, files included.
-
-In **CloudShell**:
+**Readiness test** (in CloudShell, region Mumbai). It should end with `Glue is ready`:
 
 ```bash
-git clone https://github.com/nirmalpatel008/how-data-moves-on-aws.git
-cd how-data-moves-on-aws
-./demo.sh up      # create the stack (about 2 minutes)
-./demo.sh run     # guided demo: press Enter to move through each step
-./demo.sh down    # delete everything
+aws glue create-classifier \
+  --csv-classifier '{"Name":"readiness-check","Delimiter":","}' && \
+aws glue delete-classifier --name readiness-check && \
+echo "Glue is ready"
 ```
 
-`./demo.sh run` walks through 6 steps, the same ones on the demo slide:
-
-1. Raw CSV files sitting in S3
-2. Crawler creates the `orders` table
-3. Athena shows us the mess (56 spellings for 14 items)
-4. Glue job cleans it into Parquet
-5. Athena answers the 4 questions
-6. CSV vs Parquet: data scanned
-
-Tips: `AUTO=1 ./demo.sh run` runs without pausing, `FAST=1` skips the typing effect. Prefer the console? After `./demo.sh up`, open Glue and Athena: the crawler, job and tables are there, and the queries are under **Athena > Saved queries** (pick the workgroup `how-data-moves` first).
-
-> The stack copies the sample data from this GitHub repo, so the repo must be public. If you already ran `scripts/setup.sh`, run `scripts/cleanup.sh` first, because both use the same bucket name.
-
-You can also create the stack from the console: **CloudFormation > Create stack > Upload a template file** and pick `infra/template.yaml` (tick the IAM acknowledgement).
+If you see `Account ... is denied access`, open a free **Account and billing** case in AWS Support Center and ask them to enable AWS Glue for your account.
 
 ---
 
-The steps below are the **manual console path**, if you want to click through and build each piece yourself.
+# Workshop path: build it yourself in the console
 
-## Step 1: Setup (2 minutes, in CloudShell)
+Two parts. First you build the pipeline by hand (labs 0 to 7), so you see every piece. Then you rebuild all of it with one command (lab 8), which is how teams do it at work.
 
-1. In the AWS console, click the **CloudShell** icon (the `>_` at the top).
-2. Run:
+## Lab 0: Fork, clone, set up CloudShell
+
+1. On GitHub, click **Fork** on this repo, then **Create fork**.
+2. In the AWS console (region Mumbai), open **CloudShell** (the `>_` icon in the top bar).
+3. Clone **your fork** and set two helper variables:
 
 ```bash
-git clone https://github.com/nirmalpatel008/how-data-moves-on-aws.git
+git clone https://github.com/<your-github-username>/how-data-moves-on-aws.git
 cd how-data-moves-on-aws
-bash scripts/setup.sh
+ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+BUCKET=how-data-moves-$ACCOUNT_ID-ap-south-1
+echo $BUCKET
 ```
 
-3. Copy the values it prints at the end. You'll need the bucket name.
+Copy the bucket name it prints. If CloudShell restarts later, run the last three lines again.
 
-> Want to make your own data instead? Run `python3 data/generate_orders.py` before `setup.sh`.
+## Lab 1: Amazon S3, store the raw data
 
-## Step 2: Look at the raw data in S3
+1. Open **S3 > Create bucket**. Bucket name: the one `echo $BUCKET` printed. Leave everything else as default. Click **Create bucket**.
+2. Upload the raw files from CloudShell:
 
-1. Open **S3** and click your bucket `how-data-moves-<account-id>-ap-south-1`.
-2. Open `raw/orders/`. You'll see 5 CSV files, one per day.
-3. Click one file and choose **Open** (or **Download**). Notice the messy item names.
+```bash
+aws s3 cp data/raw/orders/ s3://$BUCKET/raw/orders/ --recursive
+```
 
-## Step 3: Create a Glue crawler
+3. In the S3 console, open your bucket, then `raw/orders/`. You'll see 5 CSV files, one per day. Open one and look at the messy item names.
 
-1. Open **AWS Glue > Data Catalog > Crawlers > Create crawler**.
-2. Name: `canteen-raw-crawler`. Click **Next**.
-3. **Add a data source**: S3, path `s3://<your-bucket>/raw/orders/`. Click **Next**.
-4. IAM role: choose `GlueDemoRole`. Click **Next**.
-5. Target database: `canteen_db`. Schedule: **On demand**. Click **Next**, then **Create crawler**.
+## Lab 2: IAM, a role for Glue
+
+Glue needs permission to read and write your bucket. We give it a **role**.
+
+1. Open **IAM > Roles > Create role**.
+2. Trusted entity: **AWS service**. Use case: **Glue**. Click **Next**.
+3. Add these two policies: `AWSGlueServiceRole` and `AmazonS3FullAccess`. Click **Next**.
+4. Role name: `GlueDemoRole`. Click **Create role**.
+
+> `AmazonS3FullAccess` keeps the lab simple. In real projects you'd allow only your own bucket (least privilege). That's extension project 7 below.
+
+## Lab 3: Glue Data Catalog and crawler
+
+1. Open **AWS Glue > Data Catalog > Databases > Add database**. Name: `canteen_db`. Create it.
+2. Go to **Crawlers > Create crawler**. Name: `canteen-raw-crawler`. **Next**.
+3. **Add a data source**: S3, path `s3://<your-bucket>/raw/orders/`. **Next**.
+4. IAM role: `GlueDemoRole`. **Next**.
+5. Target database: `canteen_db`. Schedule: **On demand**. **Next**, then **Create crawler**.
 6. Click **Run crawler**. Wait about a minute until the status is **Completed**.
-7. Go to **Data Catalog > Tables**. You now have a table called `orders`. Click it and look at the columns the crawler found.
+7. Open **Data Catalog > Tables > orders** and look at the columns the crawler found.
 
-## Step 4: Peek at the mess with Athena
+## Lab 4: Athena, see the mess
 
 1. Open **Amazon Athena > Query editor**.
-2. If Athena asks for a query result location, go to **Settings > Manage** and enter `s3://<your-bucket>/athena-results/`.
-3. On the left, choose Database **canteen_db**.
-4. Run the **PART A** queries from [`athena/queries.sql`](athena/queries.sql). Query A3 shows the same item spelled in many ways (56 spellings for 14 items).
+2. If it asks for a query result location: **Settings > Manage**, enter `s3://<your-bucket>/athena-results/`, **Save**.
+3. On the left, pick database **canteen_db**.
+4. Run the **PART A** queries from [`athena/queries.sql`](athena/queries.sql), one at a time. Query A3 shows the same item spelled 56 different ways.
 
-## Step 5: Create and run the Glue ETL job
+## Lab 5: Glue ETL job, clean the data with PySpark
 
-1. Open **AWS Glue > ETL jobs**, choose **Script editor**, engine **Spark**, and **Upload script**. Pick `glue/clean_orders_job.py` from this repo (download it from GitHub first if you're on your laptop). Click **Create script**.
-2. Open the **Job details** tab:
+1. Open **AWS Glue > ETL jobs**, choose **Script editor**, engine **Spark**, then **Start fresh** and **Create script**.
+2. Delete the sample code. Open [`glue/clean_orders_job.py`](glue/clean_orders_job.py) in your fork, click **Raw**, copy everything and paste it into the editor. (Or choose **Upload script** if you downloaded the file.)
+3. Open the **Job details** tab:
    - Name: `clean-canteen-orders`
    - IAM role: `GlueDemoRole`
    - Glue version: the latest one in the list
    - Worker type: `G.1X`, Requested number of workers: `2` (smallest and cheapest)
-3. Scroll to **Advanced properties > Job parameters** and add these four:
+4. Scroll to **Advanced properties > Job parameters** and add these four:
 
 | Key | Value |
 |---|---|
@@ -140,9 +140,9 @@ bash scripts/setup.sh
 | `--TARGET_PATH` | `s3://<your-bucket>/processed/orders_clean/` |
 | `--TARGET_TABLE` | `orders_clean` |
 
-4. Click **Save**, then **Run**. Open the **Runs** tab. It takes about 1 to 2 minutes and should end with **Succeeded**.
-5. Check S3: `processed/orders_clean/` now has folders like `order_date=2026-11-16/` with `.parquet` files inside.
-6. Check the Data Catalog: there's a new table `orders_clean`. The job created it for you.
+5. Click **Save**, then **Run**. Open the **Runs** tab. It takes 1 to 2 minutes and ends with **Succeeded**. (Click the run, then **Output logs**, to see its CloudWatch logs.)
+6. Check S3: `processed/orders_clean/` now has folders like `order_date=2026-11-16/` with `.parquet` files inside.
+7. Check the Data Catalog: there's a new table `orders_clean`. The job created it for you.
 
 ### What the job does
 
@@ -156,7 +156,7 @@ bash scripts/setup.sh
 | No total, no hour | add `total_amount`, `order_hour`, `order_date` |
 | CSV is slow to query | save as Parquet, one folder per day |
 
-## Step 6: Get answers with Athena
+## Lab 6: Athena, get the answers
 
 Run the **PART B** queries from [`athena/queries.sql`](athena/queries.sql). With the data in this repo you should see:
 
@@ -168,28 +168,62 @@ Run the **PART B** queries from [`athena/queries.sql`](athena/queries.sql). With
 
 Then run **PART C** and compare the **Data scanned** number for CSV vs Parquet.
 
-## Step 7: Clean up (do not skip)
+## Lab 7: Clean up the console labs
 
-In CloudShell:
+In CloudShell, from the repo folder:
 
 ```bash
 bash scripts/cleanup.sh
 ```
 
-This deletes the Glue job, crawler, database, IAM role and the S3 bucket.
+It deletes the Glue job, crawler, database, the `GlueDemoRole` role and your bucket (with all files).
 
-## Try this next
+## Lab 8: Rebuild everything with one CloudFormation stack
 
-- Add a 6th day of data, upload it to `raw/orders/`, run the job again, and re-run the queries.
-- Schedule the crawler and job with a **Glue workflow** or **Glue trigger**.
-- Build a chart from your Athena results in **Amazon QuickSight**.
-- Ask Athena a new question: which counter sells the most Cold Coffee after 4 PM?
+Everything you just clicked (bucket and data, IAM roles, Glue database, crawler, ETL job, Athena workgroup and saved queries) is in **one file**: [`infra/template.yaml`](infra/template.yaml). That's infrastructure as code.
+
+```bash
+./demo.sh up      # create the stack (about 2 minutes)
+./demo.sh run     # guided demo: press Enter to move through each step
+./demo.sh down    # delete everything, files included
+```
+
+`./demo.sh run` walks through 6 steps: raw CSV in S3, crawler, the mess in Athena, the Glue job, the 4 answers, and CSV vs Parquet scanned.
+
+Tips:
+- `AUTO=1 ./demo.sh run` runs without pausing, `FAST=1` skips the typing effect.
+- If `./demo.sh` says permission denied, run `chmod +x demo.sh` or use `bash demo.sh up`.
+- The stack is called `scd-canteen`, and every resource name starts with it (bucket, crawler, job, workgroup, database `scd_canteen_db`). Use `STACK=my-name ./demo.sh up` for a different name, with the same prefix on `run` and `down`.
+- Prefer the console? After `./demo.sh up`, the queries are under **Athena > Saved queries** (pick the workgroup `scd-canteen` first).
+- You can also create the stack from **CloudFormation > Create stack > Upload a template file**.
+- The stack copies the sample data from the GitHub repo in `SourceRepoRawUrl`. To use your own data, push it to your fork and set that parameter to your fork's raw URL.
+- Runs on your laptop too (macOS, Linux, or Git Bash on Windows) with the AWS CLI configured and `jq` installed.
+
+---
+
+# Extend this project (portfolio ideas)
+
+Pick one, build it in your fork, and write about it. Each one is a resume line.
+
+| # | Project | Level | What you'll learn |
+|---|---|---|---|
+| 1 | **New day, new data**: add `orders_2026-11-21.csv`, rerun the crawler and job, check the answers change | Beginner | How pipelines handle new data; Glue job bookmarks |
+| 2 | **Gold table**: create a daily sales summary table with Athena `CREATE TABLE AS SELECT` (CTAS) | Beginner | Bronze, silver and gold layers (medallion architecture) |
+| 3 | **Your own dataset**: swap canteen orders for IPL ball-by-ball data, college attendance, or Surat weather | Beginner | Applying the same pattern to any data |
+| 4 | **Data quality rules**: add Glue Data Quality checks (quantity > 0, payment mode in a fixed list) | Intermediate | Data quality, DQDL |
+| 5 | **Event-driven pipeline**: when a new CSV lands in S3, an EventBridge rule starts a Glue workflow automatically | Intermediate | Automation, EventBridge, Glue workflows and triggers |
+| 6 | **Dashboard**: chart the Athena results (Amazon QuickSight, or a small Python/Streamlit app using the Athena API) | Intermediate | Analytics and visualisation |
+| 7 | **Least privilege**: replace `AmazonS3FullAccess` with a policy for your bucket only, and use Lake Formation to hide `student_id` | Intermediate | IAM policies, data governance |
+| 8 | **CI/CD**: a GitHub Actions workflow that validates and deploys `infra/template.yaml` on every push | Advanced | Infrastructure as code, CI/CD |
+
+Then: add an architecture diagram to your fork's README, write a short post on LinkedIn or AWS Builder Center, and tag [Nirmal on LinkedIn](https://www.linkedin.com/in/nirmalpatel008).
 
 ## Learn more
 
 - [Amazon S3 user guide](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html)
 - [AWS Glue developer guide](https://docs.aws.amazon.com/glue/latest/dg/what-is-glue.html)
 - [Amazon Athena user guide](https://docs.aws.amazon.com/athena/latest/ug/what-is.html)
+- [AWS CloudFormation user guide](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/Welcome.html)
 - [AWS Glue pricing](https://aws.amazon.com/glue/pricing/) and [Athena pricing](https://aws.amazon.com/athena/pricing/)
 
 ## License

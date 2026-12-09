@@ -24,6 +24,8 @@ echo "Deleting IAM role..."
 aws iam delete-role-policy --role-name "$ROLE_NAME" --policy-name DemoBucketAccess >/dev/null 2>&1
 aws iam detach-role-policy --role-name "$ROLE_NAME" \
   --policy-arn arn:aws:iam::aws:policy/service-role/AWSGlueServiceRole >/dev/null 2>&1
+aws iam detach-role-policy --role-name "$ROLE_NAME" \
+  --policy-arn arn:aws:iam::aws:policy/AmazonS3FullAccess >/dev/null 2>&1
 aws iam delete-role --role-name "$ROLE_NAME" >/dev/null 2>&1
 
 echo "Emptying and deleting bucket $BUCKET..."
