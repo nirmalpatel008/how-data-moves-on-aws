@@ -86,13 +86,14 @@ Copy the bucket name it prints. If CloudShell restarts later, run the last three
 ## Lab 1: Amazon S3, store the raw data
 
 1. Open **S3 > Create bucket**. Bucket name: the one `echo $BUCKET` printed. Leave everything else as default. Click **Create bucket**.
-2. Upload the raw files from CloudShell:
+2. Open your new bucket and click **Create folder**. Name: `athena-results`. Athena will save query results here in Lab 4.
+3. Upload the raw files from CloudShell:
 
 ```bash
 aws s3 cp data/raw/orders/ s3://$BUCKET/raw/orders/ --recursive
 ```
 
-3. In the S3 console, open your bucket, then `raw/orders/`. You'll see 5 CSV files, one per day. Open one and look at the messy item names.
+4. In the S3 console, open your bucket, then `raw/orders/`. You'll see 5 CSV files, one per day. Open one and look at the messy item names.
 
 ## Lab 2: IAM, a role for Glue
 
@@ -107,8 +108,13 @@ Glue needs permission to read and write your bucket. We give it a **role**.
 
 ## Lab 3: Glue Data Catalog and crawler
 
-1. Open **AWS Glue > Data Catalog > Databases > Add database**. Name: `canteen_db`. Create it.
-2. Go to **Crawlers > Create crawler**. Name: `canteen-raw-crawler`. **Next**.
+1. Create the database from CloudShell. (The console's **Add database** form now opens a resource-link form asking for Target Catalog and Target Database. Don't use it.)
+
+```bash
+aws glue create-database --region ap-south-1 --database-input '{"Name":"canteen_db"}'
+```
+
+2. Open **AWS Glue > Crawlers > Create crawler**. Name: `canteen-raw-crawler`. **Next**.
 3. **Add a data source**: S3, path `s3://<your-bucket>/raw/orders/`. **Next**.
 4. IAM role: `GlueDemoRole`. **Next**.
 5. Target database: `canteen_db`. Schedule: **On demand**. **Next**, then **Create crawler**.
@@ -118,14 +124,14 @@ Glue needs permission to read and write your bucket. We give it a **role**.
 ## Lab 4: Athena, see the mess
 
 1. Open **Amazon Athena > Query editor**.
-2. If it asks for a query result location: **Settings > Manage**, enter `s3://<your-bucket>/athena-results/`, **Save**.
+2. Set the query result location: **Settings > Manage**, enter `s3://<your-bucket>/athena-results/` (the folder from Lab 1, with the `/` at the end), **Save**.
 3. On the left, pick database **canteen_db**.
-4. Run the **PART A** queries from [`athena/queries.sql`](athena/queries.sql), one at a time. Query A3 shows the same item spelled 56 different ways.
+4. Run the **PART A** queries from [`athena/queries.sql`](athena/queries.sql), one at a time. Query A3 shows the same item spelled 56 different ways, and A4 shows 83 blank payments, 63 cancelled orders and 51 duplicate rows.
 
 ## Lab 5: Glue ETL job, clean the data with PySpark
 
-1. Open **AWS Glue > ETL jobs**, choose **Script editor**, engine **Spark**, then **Start fresh** and **Create script**.
-2. Delete the sample code. Open [`glue/clean_orders_job.py`](glue/clean_orders_job.py) in your fork, click **Raw**, copy everything and paste it into the editor. (Or choose **Upload script** if you downloaded the file.)
+1. Download the script: open [`glue/clean_orders_job.py`](glue/clean_orders_job.py) in your fork and click **Download raw file**.
+2. Open **AWS Glue > ETL jobs**, choose **Script editor**, engine **Spark**, then **Upload script**, pick the file, and **Create script**. (Pasting also works, but if the run fails with a SyntaxError, the editor changed some quotes while pasting: upload the file instead.)
 3. Open the **Job details** tab:
    - Name: `clean-canteen-orders`
    - IAM role: `GlueDemoRole`
