@@ -97,6 +97,16 @@ up() {
   banner 0 "One CloudFormation stack builds everything"
   say "S3 bucket + sample data, Glue database, crawler, ETL job, Athena workgroup + saved queries"
   pause
+  local st
+  st=$(aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].StackStatus' --output text 2>/dev/null | tr -d '\r' || true)
+  if [ "$st" = "ROLLBACK_COMPLETE" ]; then
+    echo "${RD}An earlier try of stack $STACK failed. Why:${R}"
+    aws cloudformation describe-stack-events --stack-name "$STACK" \
+      --query "StackEvents[?ResourceStatus=='CREATE_FAILED'].[LogicalResourceId,ResourceStatusReason]" --output text | head -5
+    say "Deleting the failed stack, then trying again..."
+    aws cloudformation delete-stack --stack-name "$STACK"
+    aws cloudformation wait stack-delete-complete --stack-name "$STACK"
+  fi
   show "aws cloudformation deploy --stack-name $STACK --template-file infra/template.yaml --capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset"
   echo
   show "aws cloudformation describe-stack-resources --stack-name $STACK --query 'StackResources[].[ResourceType,LogicalResourceId,ResourceStatus]' --output table"

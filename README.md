@@ -190,7 +190,11 @@ It deletes the Glue job, crawler, database, the `GlueDemoRole` role and your buc
 
 Everything you just clicked (bucket and data, IAM roles, Glue database, crawler, ETL job, Athena workgroup and saved queries) is in **one file**: [`infra/template.yaml`](infra/template.yaml). That's infrastructure as code.
 
+**Use CloudShell.** It already has the AWS CLI, git and jq, and it's signed in to your account. Nothing to install. From the repo folder:
+
 ```bash
+cd ~/how-data-moves-on-aws && git pull
+chmod +x demo.sh  # once; or type bash demo.sh instead of ./demo.sh
 ./demo.sh up      # create the stack (about 2 minutes)
 ./demo.sh run     # guided demo: press Enter to move through each step
 ./demo.sh down    # delete everything, files included
@@ -205,7 +209,27 @@ Tips:
 - Prefer the console? After `./demo.sh up`, the queries are under **Athena > Saved queries** (pick the workgroup `scd-canteen` first).
 - You can also create the stack from **CloudFormation > Create stack > Upload a template file**.
 - The stack copies the sample data from the GitHub repo in `SourceRepoRawUrl`. To use your own data, push it to your fork and set that parameter to your fork's raw URL.
-- Runs on your laptop too (macOS, Linux, or Git Bash on Windows) with the AWS CLI configured and `jq` installed.
+- If an earlier try of the stack failed, `./demo.sh up` shows why, deletes it, and tries again.
+
+### Optional: run demo.sh on your own laptop
+
+| Laptop | Install |
+|---|---|
+| Windows | **Git for Windows** (gives you Git Bash), **AWS CLI v2** (MSI from the AWS docs), then `winget install jqlang.jq`. Run demo.sh from **Git Bash**, not PowerShell. |
+| macOS | `brew install awscli jq` |
+| Linux | AWS CLI v2 installer from the AWS docs, then `sudo apt install jq git` |
+
+Sign in once with an access key for an **IAM user** (never the root account):
+
+```bash
+aws configure --profile workshop      # paste the key, secret, region ap-south-1
+export AWS_PROFILE=workshop
+export AWS_REGION=ap-south-1
+aws sts get-caller-identity           # should print your account ID
+jq --version
+```
+
+The `export` lines last only for that terminal window. Then `./demo.sh up` from the repo folder.
 
 ---
 
